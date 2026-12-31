@@ -1,4 +1,3 @@
-
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -81,8 +80,6 @@ button, input, textarea {
   padding: 24px 20px 40px;
 }
 
-/* INPUT */
-
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -155,7 +152,7 @@ textarea:focus,
   cursor: wait;
 }
 
-/* LIST */
+/* DANH SÁCH */
 
 .list-heading {
   display: flex;
@@ -237,6 +234,33 @@ textarea:focus,
   color: white;
 }
 
+/* DONE */
+
+.done-btn {
+  background: #173b29;
+  color: #7be0a2;
+  border-color: #285b3d;
+}
+
+.done-btn:hover {
+  background: #205238;
+  color: #b5f2c9;
+}
+
+.sold-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 7px;
+  padding: 3px 7px;
+  border: 1px solid #285b3d;
+  border-radius: 4px;
+  background: #173b29;
+  color: #7be0a2;
+  font: 600 10px Arial, sans-serif;
+}
+
+/* XÓA */
+
 .delete-btn {
   background: transparent;
   color: var(--danger);
@@ -247,7 +271,7 @@ textarea:focus,
   background: #352323;
 }
 
-/* EMPTY */
+/* TRỐNG */
 
 .empty {
   padding: 28px 15px;
@@ -472,11 +496,38 @@ function render() {
 
     content.appendChild(text);
 
+    if (item.sold) {
+      const badge = document.createElement('div');
+      badge.className = 'sold-badge';
+      badge.textContent = 'ĐÃ BÁN';
+      content.appendChild(badge);
+    }
+
     const actions = document.createElement('div');
     actions.className = 'item-actions';
 
     actions.append(
       button('Sao chép', b => copy(item.text, b)),
+
+      button(
+        item.sold ? 'Hoàn tác' : 'Done',
+        async () => {
+          try {
+            await api(
+              'PATCH',
+              '/api/accounts/' + encodeURIComponent(item.id),
+              { sold: !item.sold }
+            );
+
+            last = '';
+            await load();
+
+          } catch (e) {
+            alert(e.message);
+          }
+        },
+        item.sold ? 'action-btn' : 'action-btn done-btn'
+      ),
 
       button('Xóa', async () => {
         if (!confirm('Bạn có chắc chắn muốn xóa tài khoản này?')) {
@@ -611,7 +662,7 @@ const server = http.createServer((req, res) => {
         }
 
         lines = parsed.text
-          .split('\n')
+          .split('\\n')
           .map(l => l.trim())
           .filter(Boolean);
 
@@ -647,6 +698,58 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // CẬP NHẬT TRẠNG THÁI ĐÃ BÁN
+  if (
+    req.method === 'PATCH' &&
+    url.startsWith('/api/accounts/')
+  ) {
+    const id = url.slice('/api/accounts/'.length);
+    let body = '';
+
+    req.setEncoding('utf8');
+
+    req.on('data', chunk => {
+      body += chunk;
+    });
+
+    req.on('end', () => {
+      let parsed;
+
+      try {
+        parsed = JSON.parse(body);
+      } catch (e) {
+        return send(res, 400, {
+          error: 'Dữ liệu không hợp lệ'
+        });
+      }
+
+      if (typeof parsed.sold !== 'boolean') {
+        return send(res, 400, {
+          error: 'Trạng thái không hợp lệ'
+        });
+      }
+
+      const account = accounts.find(a => a.id === id);
+
+      if (!account) {
+        return send(res, 404, {
+          error: 'Không tìm thấy tài khoản'
+        });
+      }
+
+      account.sold = parsed.sold;
+      save();
+
+      return send(res, 200, {
+        ok: true,
+        sold: account.sold
+      });
+    });
+
+    return;
+  }
+
+  // XÓA TÀI KHOẢN
   if (
     req.method === 'DELETE' &&
     url.startsWith('/api/accounts/')
